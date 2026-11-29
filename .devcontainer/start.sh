@@ -1,42 +1,45 @@
 #!/usr/bin/env bash
+# Starts Polygate natively (no Docker), makes the port public, prints URL + password.
 set -uo pipefail
 
-SERVICE="${POLYGATE_SERVICE:-polygate}"
 PORT=4317
+APP_DIR="${POLYGATE_INSTALL_DIR:-/opt/polygate}"
+STATE_DIR="${POLYGATE_STATE:-/var/lib/polygate}"
 INFO="$HOME/polygate-info.txt"
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOG="$STATE_DIR/gateway.log"
 
-cd "$ROOT"
-[ -f docker-compose.yml ] || { [ -f Polygate/docker-compose.yml ] && cd Polygate; }
+[ -x "$APP_DIR/bin/bun" ] || bash "$(dirname "${BASH_SOURCE[0]}")/setup.sh" || exit 1
 
-# Wait for Docker (max 120s)
-for _ in $(seq 1 120); do
-  docker info >/dev/null 2>&1 && break
+mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+
+# ---- Start the gateway (skip if already running) ---------------------------
+if ! curl -fs "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
+  POLYGATE_APP_DIR="$APP_DIR" \
+  POLYGATE_UI_DIST="$APP_DIR/dist" \
+  POLYGATE_STATE="$STATE_DIR" \
+  POLYGATE_HOST=0.0.0.0 \
+  POLYGATE_PORT="$PORT" \
+  POLYGATE_ALLOWED_HOSTS='*' \
+  POLYGATE_TRUST_PROXY=1 \
+  setsid nohup "$APP_DIR/bin/bun" "$APP_DIR/build/gateway.js" >>"$LOG" 2>&1 < /dev/null &
+fi
+
+for _ in $(seq 1 60); do
+  curl -fs "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break
   sleep 1
 done
-docker info >/dev/null 2>&1 || { echo "❌ Docker did not start"; exit 1; }
+curl -fs "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 || { echo "❌ Polygate did not start. Log: $LOG"; tail -n 20 "$LOG"; exit 1; }
 
-if ! docker compose up -d; then
-  echo "❌ docker compose up failed"
-  exit 1
+# ---- Admin password ---------------------------------------------------------
+if [ -n "${POLYGATE_ADMIN_PASSWORD:-}" ]; then
+  PASS="(your POLYGATE_ADMIN_PASSWORD Codespaces secret)"
+elif PASS="$(cat "$STATE_DIR/admin-password.txt" 2>/dev/null)" && [ -n "$PASS" ]; then
+  :
+else
+  PASS="(not available - it was probably changed from the panel)"
 fi
 
-# ---- Admin password -------------------------------------------------------
-# 1) custom password from .env  2) generated password file inside the container
-PASS=""
-if [ -f .env ]; then
-  PASS="$(grep -E '^POLYGATE_ADMIN_PASSWORD=' .env | tail -n1 | cut -d= -f2- | sed -E "s/^['\"]//; s/['\"]$//")"
-fi
-if [ -z "$PASS" ]; then
-  for _ in $(seq 1 90); do
-    PASS="$(docker compose exec -T "$SERVICE" cat /data/admin-password.txt 2>/dev/null)" && [ -n "$PASS" ] && break
-    PASS=""
-    sleep 1
-  done
-fi
-[ -z "$PASS" ] && PASS="(not available - it was probably changed from the panel; set POLYGATE_ADMIN_PASSWORD in .env to choose one)"
-
-# ---- Make the panel port public --------------------------------------------
+# ---- Make the panel port public ---------------------------------------------
 make_public() {
   command -v gh >/dev/null 2>&1 && [ -n "${CODESPACE_NAME:-}" ] || return 1
   local i
@@ -54,12 +57,12 @@ make_public() {
 if make_public; then
   PORT_STATUS="public ✅"
 else
-  PORT_STATUS="⚠️ could not be made public automatically (Ports tab → right-click $PORT → Port Visibility → Public, or add a GH_PAT Codespaces secret with 'codespace' scope)"
+  PORT_STATUS="⚠️ not public yet (Ports tab → right-click $PORT → Port Visibility → Public, or add a GH_PAT Codespaces secret with 'codespace' scope)"
 fi
 
 URL="https://${CODESPACE_NAME:-localhost}-${PORT}.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
 
-# ---- Print + persist (shown again in every new terminal) --------------------
+# ---- Print + persist ---------------------------------------------------------
 cat > "$INFO" <<BANNER
 ==================================================
 ✅ Polygate با موفقیت اجرا شد!
@@ -70,6 +73,7 @@ cat > "$INFO" <<BANNER
 BANNER
 
 grep -q 'polygate-info' "$HOME/.bashrc" 2>/dev/null || \
-  echo '[ -f "$HOME/polygate-info.txt" ] && cat "$HOME/polygate-info.txt"' >> "$HOME/.bashrc"
+  echo 'if [ -f "$HOME/polygate-info.txt" ]; then cat "$HOME/polygate-info.txt"; else echo "⏳ Polygate is still starting... open a new terminal in a minute"; fi' >> "$HOME/.bashrc"
 
 cat "$INFO"
+for t in /dev/pts/[0-9]*; do [ -w "$t" ] && cat "$INFO" > "$t" 2>/dev/null; done
