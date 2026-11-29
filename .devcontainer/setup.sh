@@ -1,30 +1,46 @@
 #!/usr/bin/env bash
+# Downloads the prebuilt Polygate Linux release (bundled runtime, no Docker, no build).
 set -euo pipefail
 
-# Optional: pin to a tag/branch/commit, e.g. POLYGATE_REF=v1.0.0
-POLYGATE_REF="${POLYGATE_REF:-}"
+REPO="${POLYGATE_REPO:-B3hnamR/Polygate}"
+VERSION="${POLYGATE_VERSION:-latest}"          # e.g. POLYGATE_VERSION=v0.6.7
+APP_DIR="${POLYGATE_INSTALL_DIR:-/opt/polygate}"
 
-# Clone Polygate if docker-compose.yml is not in the repo root
-if [ ! -f "docker-compose.yml" ]; then
-  if [ ! -d "Polygate" ]; then
-    git clone https://github.com/B3hnamR/Polygate.git
-    if [ -n "$POLYGATE_REF" ]; then
-      git -C Polygate checkout "$POLYGATE_REF"
-    fi
-  fi
-  cd Polygate
+case "$(uname -m)" in
+  x86_64|amd64)  ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "❌ Unsupported CPU: $(uname -m)"; exit 1 ;;
+esac
+
+if [ -x "$APP_DIR/bin/bun" ] && [ -f "$APP_DIR/build/gateway.js" ]; then
+  echo "✅ Polygate already installed in $APP_DIR"
+  exit 0
 fi
 
-cp -n .env.example .env || true
+ASSET="polygate-linux-$ARCH.tar.gz"
+if [ "$VERSION" = latest ]; then
+  BASE="https://github.com/$REPO/releases/latest/download"
+else
+  BASE="https://github.com/$REPO/releases/download/$VERSION"
+fi
 
-# Expose ports on all interfaces (only "ports" entries like "127.0.0.1:4317:4317")
-sed -i -E 's/^([[:space:]]*-[[:space:]]*["'\'']?)127\.0\.0\.1:/\1/' docker-compose.yml
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 
-# Wait for Docker (max 120s)
-for _ in $(seq 1 120); do
-  docker info >/dev/null 2>&1 && break
-  sleep 1
-done
-docker info >/dev/null 2>&1 || { echo "❌ Docker did not start"; exit 1; }
+echo "⬇️  Downloading $ASSET ..."
+curl -fsSL --retry 3 --connect-timeout 15 "$BASE/$ASSET" -o "$TMP/$ASSET"
+curl -fsSL --retry 3 --connect-timeout 15 "$BASE/$ASSET.sha256" -o "$TMP/$ASSET.sha256"
 
-docker compose build
+expected="$(awk 'NR==1{print tolower($1)}' "$TMP/$ASSET.sha256")"
+actual="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
+[ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "❌ Checksum mismatch, nothing installed"; exit 1; }
+
+tar -xzf "$TMP/$ASSET" -C "$TMP" --no-same-owner
+rm -rf "$APP_DIR"
+mkdir -p "$(dirname "$APP_DIR")"
+mv "$TMP/polygate" "$APP_DIR"
+chmod 0755 "$APP_DIR/bin/bun"
+chmod 0755 "$APP_DIR"/warp/usque-* "$APP_DIR"/surfshark/wireproxy-* 2>/dev/null || true
+
+"$APP_DIR/bin/bun" --version >/dev/null || { echo "❌ Bundled runtime does not start on this machine"; exit 1; }
+echo "✅ Polygate installed in $APP_DIR"
