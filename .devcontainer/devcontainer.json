@@ -11,13 +11,11 @@
     }
   },
   "secrets": {
-    "GH_PAT": {
-      "description": "Optional. Token with 'codespace' scope, used to make port 4317 public automatically."
-    },
     "POLYGATE_ADMIN_PASSWORD": {
       "description": "Optional. Your own dashboard password (12+ chars). Leave empty to get a generated one."
     }
   },
-  "postCreateCommand": "bash .devcontainer/setup.sh",
-  "postStartCommand": "bash .devcontainer/start.sh"
+  "onCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh",
+  "postAttachCommand": "bash .devcontainer/start.sh"
 }
