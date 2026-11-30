@@ -5,7 +5,7 @@ Runs the prebuilt release directly — no Docker, no build.
 
 ## Usage
 1. **Code → Codespaces → Create codespace on main**.
-2. The terminal prints the panel URL and the admin password automatically (also saved in `~/polygate-info.txt` and shown in every new terminal).
+2. The terminal prints the panel URL and the admin password in use (the generated one, or your `POLYGATE_ADMIN_PASSWORD` if set). Info is also saved in `~/polygate-info.txt` (mode 600) and shown in every new terminal.
 3. Make port `4317` public so clients outside your browser session can reach the panel: **Ports** tab → right-click `4317` → **Port Visibility** → **Public**. One click per codespace.
 
 > A GitHub token is **not** needed. GitHub offers no token-free way to flip port visibility automatically (the CLI requires a `codespace`-scoped sign-in), so the port stays private until you toggle it in the Ports tab. The panel is protected only by the admin password — use a strong one.

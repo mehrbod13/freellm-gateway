@@ -25,15 +25,16 @@ fi
 
 # Supervisor + keepalive (restarts the gateway, emits activity every 2 min).
 # It exits immediately if an instance is already holding the lock.
+# Close fd 7 in the child: otherwise the daemon inherits the start lock forever.
 if flock -n "$STATE_DIR/keepalive.lock" -c true 2>/dev/null; then
   if command -v script >/dev/null 2>&1; then
     POLYGATE_INSTALL_DIR="$APP_DIR" POLYGATE_STATE="$STATE_DIR" POLYGATE_PORT="$PORT" \
       setsid nohup script -qfc "bash '$DIR/keepalive.sh'" /dev/null \
-      >>"$STATE_DIR/keepalive.log" 2>&1 </dev/null &
+      >>"$STATE_DIR/keepalive.log" 2>&1 </dev/null 7>&- &
   else
     POLYGATE_INSTALL_DIR="$APP_DIR" POLYGATE_STATE="$STATE_DIR" POLYGATE_PORT="$PORT" \
       setsid nohup bash "$DIR/keepalive.sh" \
-      >>"$STATE_DIR/keepalive.log" 2>&1 </dev/null &
+      >>"$STATE_DIR/keepalive.log" 2>&1 </dev/null 7>&- &
   fi
 fi
 
@@ -51,13 +52,24 @@ if ! health; then
   tail -n 20 "$LOG" 2>/dev/null
   exit 1
 fi
+exec 7>&-
 
-if [ -n "${POLYGATE_ADMIN_PASSWORD:-}" ]; then
-  PASS="(your POLYGATE_ADMIN_PASSWORD secret)"
-elif PASS="$(cat "$STATE_DIR/admin-password.txt" 2>/dev/null)" && [ -n "$PASS" ]; then
-  :
+# Ask the gateway which password is really in effect: env or generated file.
+env_managed=0
+[ -n "${POLYGATE_ADMIN_PASSWORD:-}" ] && env_managed=1
+whoami_json="$(curl -fs --max-time 5 "http://127.0.0.1:$PORT/admin/whoami" 2>/dev/null || true)"
+case "$whoami_json" in
+  *'"passwordManagedByEnv":true'*)  env_managed=1 ;;
+  *'"passwordManagedByEnv":false'*) env_managed=0 ;;
+esac
+
+if [ "$env_managed" = 1 ]; then
+  PASS="${POLYGATE_ADMIN_PASSWORD:-}"
+  [ -n "$PASS" ] || PASS="(set via POLYGATE_ADMIN_PASSWORD)"
 else
-  PASS="(not available - it was probably changed from the panel)"
+  for _ in $(seq 1 10); do [ -s "$STATE_DIR/admin-password.txt" ] && break; sleep 1; done
+  PASS="$(cat "$STATE_DIR/admin-password.txt" 2>/dev/null || true)"
+  [ -n "$PASS" ] || PASS="(not available - it was probably changed from the panel)"
 fi
 
 if [ -n "${CODESPACE_NAME:-}" ]; then
@@ -68,13 +80,14 @@ fi
 
 cat > "$INFO" <<BANNER
 ==================================================
-✅ Polygate با موفقیت اجرا شد!
-🌐 پنل:        $URL   (به /polygate/ هدایت می‌شود)
-🔌 API:        $URL/v1
-🔑 رمز ادمین:  $PASS
-🔓 دسترسی از بیرون: تب Ports → پورت $PORT → Port Visibility → Public (یک‌بار)
+✅ Polygate is running!
+🌐 Panel:          $URL   (redirects to /polygate/)
+🔌 API:            $URL/v1
+🔑 Admin password: $PASS
+🔓 Public access:  Ports tab → port $PORT → Port Visibility → Public (one-time)
 ==================================================
 BANNER
+chmod 600 "$INFO"
 
 grep -q 'polygate-info' "$HOME/.bashrc" 2>/dev/null || \
   echo 'if [ -f "$HOME/polygate-info.txt" ]; then cat "$HOME/polygate-info.txt"; fi' >> "$HOME/.bashrc"

@@ -22,7 +22,7 @@ start_gateway() {
   POLYGATE_PORT="$PORT" \
   POLYGATE_ALLOWED_HOSTS='*' \
   POLYGATE_TRUST_PROXY=1 \
-  "$APP_DIR/bin/bun" "$APP_DIR/build/gateway.js" >>"$LOG" 2>&1 </dev/null &
+  "$APP_DIR/bin/bun" "$APP_DIR/build/gateway.js" >>"$LOG" 2>&1 </dev/null 9>&- &
 }
 
 while true; do
@@ -31,9 +31,9 @@ while true; do
   else
     echo "[keepalive] $(date -u +%Y-%m-%dT%H:%M:%SZ) gateway down, restarting"
     start_gateway
-    sleep 10
+    sleep 10 9>&-
     if health; then state=up; else state=down; fi
   fi
   echo "[keepalive] $(date -u +%Y-%m-%dT%H:%M:%SZ) gateway=$state"
-  sleep "$INTERVAL"
+  sleep "$INTERVAL" 9>&-
 done
