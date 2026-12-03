@@ -1,54 +1,66 @@
 #!/usr/bin/env bash
-# Downloads the prebuilt Polygate Linux release (bundled runtime, no Docker, no build).
+# Builds FreeLLMAPI from source (Node + native better-sqlite3) — no Docker.
 set -euo pipefail
 
-REPO="${POLYGATE_REPO:-B3hnamR/Polygate}"
-VERSION="${POLYGATE_VERSION:-latest}"          # e.g. POLYGATE_VERSION=v0.6.7
-APP_DIR="${POLYGATE_INSTALL_DIR:-/opt/polygate}"
+REPO="${FREELLMAPI_REPO:-tashfeenahmed/freellmapi}"
+VERSION="${FREELLMAPI_VERSION:-latest}"          # latest or a tag, e.g. v0.16.44
+APP_DIR="${FREELLMAPI_INSTALL_DIR:-/opt/freellmapi}"
+STATE_DIR="${FREELLMAPI_STATE:-/var/lib/freellmapi}"
 
-case "$(uname -m)" in
-  x86_64|amd64)  ARCH=amd64 ;;
-  aarch64|arm64) ARCH=arm64 ;;
-  *) echo "❌ Unsupported CPU: $(uname -m)"; exit 1 ;;
-esac
-
-if [ -x "$APP_DIR/bin/bun" ] && [ -f "$APP_DIR/build/gateway.js" ]; then
-  echo "✅ Polygate already installed in $APP_DIR"
-  exit 0
+# Build toolchain for better-sqlite3 (node-gyp).
+if ! command -v g++ >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  apt-get update
+  apt-get install -y --no-install-recommends python3 make g++ git curl ca-certificates
+  rm -rf /var/lib/apt/lists/*
 fi
 
-ASSET="polygate-linux-$ARCH.tar.gz"
-if [ "$VERSION" = latest ]; then
-  BASE="https://github.com/$REPO/releases/latest/download"
+if [ ! -f "$APP_DIR/server/dist/index.js" ]; then
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+
+  if [ "$VERSION" = "latest" ]; then
+    echo "⬇️  Cloning FreeLLMAPI (latest)..."
+    git clone --depth 1 "https://github.com/$REPO.git" "$TMP/freellmapi"
+  else
+    echo "⬇️  Cloning FreeLLMAPI $VERSION ..."
+    git clone --depth 1 --branch "$VERSION" "https://github.com/$REPO.git" "$TMP/freellmapi"
+  fi
+
+  rm -rf "$APP_DIR"
+  mkdir -p "$(dirname "$APP_DIR")"
+  mv "$TMP/freellmapi" "$APP_DIR"
+  trap - EXIT
+  rm -rf "$TMP"
+
+  cd "$APP_DIR"
+  echo "📦 Installing dependencies..."
+  npm ci
+  echo "🔨 Building..."
+  npm run build
+  npm prune --omit=dev
+  echo "✅ FreeLLMAPI built in $APP_DIR"
+fi
+
+mkdir -p "$STATE_DIR" "$APP_DIR/server/data"
+chmod 700 "$STATE_DIR"
+
+# Encryption key: env var > existing state file > generated.
+ENV_FILE="$STATE_DIR/.env"
+if [ -n "${FREELLMAPI_ENCRYPTION_KEY:-}" ]; then
+  ENCRYPTION_KEY="$FREELLMAPI_ENCRYPTION_KEY"
+elif [ -f "$ENV_FILE" ] && grep -q '^ENCRYPTION_KEY=' "$ENV_FILE"; then
+  ENCRYPTION_KEY="$(grep '^ENCRYPTION_KEY=' "$ENV_FILE" | head -n 1 | cut -d= -f2-)"
 else
-  BASE="https://github.com/$REPO/releases/download/$VERSION"
+  ENCRYPTION_KEY="$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")"
 fi
 
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+PORT_VAL="${FREELLMAPI_PORT:-3001}"
+cat > "$APP_DIR/.env" <<EOF
+ENCRYPTION_KEY=$ENCRYPTION_KEY
+PORT=$PORT_VAL
+HOST=0.0.0.0
+EOF
+cp "$APP_DIR/.env" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 
-started=$(date +%s)
-echo "⬇️  Downloading $ASSET ..."
-curl -fsSL --retry 4 --retry-delay 1 --retry-all-errors --connect-timeout 15 \
-  --no-progress-meter "$BASE/$ASSET" -o "$TMP/$ASSET" &
-pid_asset=$!
-curl -fsSL --retry 4 --retry-delay 1 --retry-all-errors --connect-timeout 15 \
-  --no-progress-meter "$BASE/$ASSET.sha256" -o "$TMP/$ASSET.sha256" &
-pid_sum=$!
-wait "$pid_asset" || { echo "❌ Download failed"; exit 1; }
-wait "$pid_sum"   || { echo "❌ Checksum download failed"; exit 1; }
-
-expected="$(awk 'NR==1{print tolower($1)}' "$TMP/$ASSET.sha256")"
-actual="$(sha256sum "$TMP/$ASSET" | awk '{print $1}')"
-[ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "❌ Checksum mismatch, nothing installed"; exit 1; }
-echo "🔐 Checksum verified"
-
-tar -xzf "$TMP/$ASSET" -C "$TMP" --no-same-owner
-rm -rf "$APP_DIR"
-mkdir -p "$(dirname "$APP_DIR")"
-mv "$TMP/polygate" "$APP_DIR"
-chmod 0755 "$APP_DIR/bin/bun"
-chmod 0755 "$APP_DIR"/warp/usque-* "$APP_DIR"/surfshark/wireproxy-* 2>/dev/null || true
-
-"$APP_DIR/bin/bun" --version >/dev/null || { echo "❌ Bundled runtime does not start on this machine"; exit 1; }
-echo "✅ Polygate installed in $APP_DIR ($(( $(date +%s) - started ))s)"
+echo "✅ FreeLLMAPI ready"

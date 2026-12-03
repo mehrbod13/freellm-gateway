@@ -1,28 +1,32 @@
 #!/usr/bin/env bash
-# Supervises the gateway and emits periodic output so Codespaces sees activity.
+# Supervises FreeLLMAPI and emits periodic output so Codespaces sees activity.
 set -uo pipefail
 
-APP_DIR="${POLYGATE_INSTALL_DIR:-/opt/polygate}"
-STATE_DIR="${POLYGATE_STATE:-/var/lib/polygate}"
-LOG="$STATE_DIR/gateway.log"
-PORT="${POLYGATE_PORT:-4317}"
-INTERVAL="${POLYGATE_KEEPALIVE_INTERVAL:-120}"
+APP_DIR="${FREELLMAPI_INSTALL_DIR:-/opt/freellmapi}"
+STATE_DIR="${FREELLMAPI_STATE:-/var/lib/freellmapi}"
+LOG="$STATE_DIR/freellmapi.log"
+PORT="${FREELLMAPI_PORT:-3001}"
+INTERVAL="${FREELLMAPI_KEEPALIVE_INTERVAL:-120}"
+
+export PATH="/usr/local/bin:/usr/bin:/bin"
 
 mkdir -p "$STATE_DIR"
 exec 9>"$STATE_DIR/keepalive.lock"
 flock -n 9 || exit 0
 
-health() { curl -fs --max-time 5 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; }
+if [ -f "$STATE_DIR/.env" ]; then
+  set -a; . "$STATE_DIR/.env"; set +a
+fi
+PORT="${FREELLMAPI_PORT:-${PORT:-3001}}"
+export PORT HOST="${HOST:-0.0.0.0}" ENCRYPTION_KEY
+
+health() { curl -fs --max-time 5 "http://127.0.0.1:$PORT/api/ping" >/dev/null 2>&1; }
 
 start_gateway() {
-  POLYGATE_APP_DIR="$APP_DIR" \
-  POLYGATE_UI_DIST="$APP_DIR/dist" \
-  POLYGATE_STATE="$STATE_DIR" \
-  POLYGATE_HOST=0.0.0.0 \
-  POLYGATE_PORT="$PORT" \
-  POLYGATE_ALLOWED_HOSTS='*' \
-  POLYGATE_TRUST_PROXY=1 \
-  "$APP_DIR/bin/bun" "$APP_DIR/build/gateway.js" >>"$LOG" 2>&1 </dev/null 9>&- &
+  cd "$APP_DIR"
+  PORT="$PORT" HOST="$HOST" ENCRYPTION_KEY="$ENCRYPTION_KEY" \
+    FREELLMAPI_INSTALL_METHOD=codespace \
+    node "$APP_DIR/server/dist/index.js" >>"$LOG" 2>&1 </dev/null 9>&- &
 }
 
 while true; do

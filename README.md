@@ -1,17 +1,17 @@
-# ploygate-gateway
+# freellmapi-codespace
 
-One-click GitHub Codespaces setup for [Polygate](https://github.com/B3hnamR/Polygate).
-Runs the prebuilt release directly — no Docker, no build.
+One-click GitHub Codespaces setup for [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi).
+Builds and runs FreeLLMAPI from source — no Docker.
 
 ## Usage
 1. **Code → Codespaces → Create codespace on main**.
-2. The terminal prints the panel URL and the admin password in use (the generated one, or your `POLYGATE_ADMIN_PASSWORD` if set). Info is also saved in `~/polygate-info.txt` (mode 600) and shown in every new terminal.
-3. Make port `4317` public so clients outside your browser session can reach the panel: **Ports** tab → right-click `4317` → **Port Visibility** → **Public**. One click per codespace.
+2. The terminal prints the panel URL and the first-run setup code (if any). Info is also saved in `~/freellmapi-info.txt` (mode 600) and shown in every new terminal.
+3. Make port `3001` public so clients outside your browser session can reach the panel: **Ports** tab → right-click `3001` → **Port Visibility** → **Public**. One click per codespace.
 
-> A GitHub token is **not** needed. GitHub offers no token-free way to flip port visibility automatically (the CLI requires a `codespace`-scoped sign-in), so the port stays private until you toggle it in the Ports tab. The panel is protected only by the admin password — use a strong one.
+> FreeLLMAPI is a single-user tool. The first account is created from the dashboard; if the server is reachable from other devices, a one-time setup code (printed in the logs) is required. The panel/API is protected by your account and the unified API key — use a strong password.
 
 ## Faster creation (prebuilds)
-The app is installed in `onCreateCommand`, which Codespaces runs during prebuild creation. To make new codespaces start in seconds instead of downloading ~73 MB:
+The app is installed in `onCreateCommand`, which Codespaces runs during prebuild creation. To make new codespaces start in seconds instead of building from source:
 **Repository Settings → Codespaces → Prebuild configurations → Set up prebuild** (branch `main`, your region). Prebuilds consume Actions minutes and storage.
 
 ## Staying alive
@@ -22,12 +22,15 @@ The app is installed in `onCreateCommand`, which Codespaces runs during prebuild
 ## Options (Codespaces secrets / env)
 | Variable | Description |
 |---|---|
-| `POLYGATE_ADMIN_PASSWORD` | Your own password (12+ chars); empty = generated |
-| `POLYGATE_VERSION` | Pin a release, e.g. `v0.6.7` (default `latest`) |
-| `POLYGATE_REPO` | Release source (default `B3hnamR/Polygate`) |
+| `FREELLMAPI_ENCRYPTION_KEY` | Your own 64-char hex key; empty = generated |
+| `FREELLMAPI_VERSION` | Pin a release/tag, e.g. `v0.16.44` (default `latest`) |
+| `FREELLMAPI_REPO` | Source (default `tashfeenahmed/freellmapi`) |
+| `FREELLMAPI_PORT` | Port (default `3001`) |
+| `FREELLMAPI_INSTALL_DIR` | Install dir (default `/opt/freellmapi`) |
+| `FREELLMAPI_STATE` | State dir (default `/var/lib/freellmapi`) |
 
 ## Useful
 ```bash
-tail -f /var/lib/polygate/gateway.log     # gateway logs
-tail -f /var/lib/polygate/keepalive.log   # supervisor + heartbeat
+tail -f /var/lib/freellmapi/freellmapi.log     # gateway logs
+tail -f /var/lib/freellmapi/keepalive.log      # supervisor + heartbeat
 ```

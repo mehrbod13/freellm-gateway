@@ -1,18 +1,18 @@
 {
-  "name": "Polygate Cloud Gateway",
+  "name": "FreeLLMAPI Cloud Gateway",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
   "overrideCommand": true,
   "remoteUser": "root",
-  "forwardPorts": [4317],
+  "forwardPorts": [3001],
   "portsAttributes": {
-    "4317": {
-      "label": "Polygate Panel & API",
+    "3001": {
+      "label": "FreeLLMAPI Panel & API",
       "onAutoForward": "silent"
     }
   },
-  "secrets": {
-    "POLYGATE_ADMIN_PASSWORD": {
-      "description": "Optional. Your own dashboard password (12+ chars). Leave empty to get a generated one."
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
     }
   },
   "onCreateCommand": "bash .devcontainer/setup.sh",
