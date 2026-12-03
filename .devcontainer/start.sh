@@ -3,6 +3,13 @@
 # Safe to run repeatedly: used by both postStartCommand and postAttachCommand.
 set -uo pipefail
 
+# Make sure Node.js installed by the devcontainer feature (via nvm) is on PATH.
+if ! command -v node >/dev/null 2>&1; then
+  for _d in /usr/local/share/nvm/versions/node/*/bin /usr/local/nvm/versions/node/*/bin /root/.nvm/versions/node/*/bin /opt/nvm/versions/node/*/bin; do
+    [ -x "$_d/node" ] && { export PATH="$_d:$PATH"; break; }
+  done
+fi
+
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT="${FREELLMAPI_PORT:-3001}"
 APP_DIR="${FREELLMAPI_INSTALL_DIR:-/opt/freellmapi}"

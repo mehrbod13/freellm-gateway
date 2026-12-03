@@ -8,7 +8,13 @@ LOG="$STATE_DIR/freellmapi.log"
 PORT="${FREELLMAPI_PORT:-3001}"
 INTERVAL="${FREELLMAPI_KEEPALIVE_INTERVAL:-120}"
 
-export PATH="/usr/local/bin:/usr/bin:/bin"
+# Make sure Node.js installed by the devcontainer feature (via nvm) is on PATH.
+if ! command -v node >/dev/null 2>&1; then
+  for _d in /usr/local/share/nvm/versions/node/*/bin /usr/local/nvm/versions/node/*/bin /root/.nvm/versions/node/*/bin /opt/nvm/versions/node/*/bin; do
+    [ -x "$_d/node" ] && { export PATH="$_d:$PATH"; break; }
+  done
+fi
+export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
 
 mkdir -p "$STATE_DIR"
 exec 9>"$STATE_DIR/keepalive.lock"

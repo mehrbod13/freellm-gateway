@@ -2,6 +2,19 @@
 # Builds FreeLLMAPI from source (Node + native better-sqlite3) — no Docker.
 set -euo pipefail
 
+# Make sure Node.js installed by the devcontainer feature (via nvm) is on PATH.
+if ! command -v node >/dev/null 2>&1; then
+  for _d in /usr/local/share/nvm/versions/node/*/bin /usr/local/nvm/versions/node/*/bin /root/.nvm/versions/node/*/bin /opt/nvm/versions/node/*/bin; do
+    [ -x "$_d/node" ] && { export PATH="$_d:$PATH"; break; }
+  done
+fi
+
+# Persist node/npm onto a standard PATH location so manual runs and supervisor find them.
+if command -v node >/dev/null 2>&1; then
+  ln -sf "$(command -v node)" /usr/local/bin/node
+  command -v npm >/dev/null 2>&1 && ln -sf "$(command -v npm)" /usr/local/bin/npm
+fi
+
 REPO="${FREELLMAPI_REPO:-tashfeenahmed/freellmapi}"
 VERSION="${FREELLMAPI_VERSION:-latest}"          # latest or a tag, e.g. v0.16.44
 APP_DIR="${FREELLMAPI_INSTALL_DIR:-/opt/freellmapi}"
