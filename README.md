@@ -2,6 +2,7 @@
 
 One-click GitHub Codespaces setup for [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi).
 Builds and runs FreeLLMAPI from source — no Docker.
+The [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) client (`cloudflared`) is installed automatically during setup; no tunnel is started.
 
 ## Usage
 1. **Code → Codespaces → Create codespace on main**.
@@ -28,6 +29,7 @@ The app is installed in `onCreateCommand`, which Codespaces runs during prebuild
 | `FREELLMAPI_PORT` | Port (default `3001`) |
 | `FREELLMAPI_INSTALL_DIR` | Install dir (default `/opt/freellmapi`) |
 | `FREELLMAPI_STATE` | State dir (default `/var/lib/freellmapi`) |
+| `CLOUDFLARED_VERSION` | Pin cloudflared release, e.g. `2026.2.0` (default `latest`) |
 
 ## Useful
 ```bash

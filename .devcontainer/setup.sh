@@ -19,12 +19,33 @@ REPO="${FREELLMAPI_REPO:-tashfeenahmed/freellmapi}"
 VERSION="${FREELLMAPI_VERSION:-latest}"          # latest or a tag, e.g. v0.16.44
 APP_DIR="${FREELLMAPI_INSTALL_DIR:-/opt/freellmapi}"
 STATE_DIR="${FREELLMAPI_STATE:-/var/lib/freellmapi}"
+CLOUDFLARED_VERSION="${CLOUDFLARED_VERSION:-latest}"
 
 # Build toolchain for better-sqlite3 (node-gyp).
-if ! command -v g++ >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+if ! command -v g++ >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   apt-get update
   apt-get install -y --no-install-recommends python3 make g++ git curl ca-certificates
   rm -rf /var/lib/apt/lists/*
+fi
+
+# Cloudflare Tunnel client (cloudflared), installed from the official release.
+if ! command -v cloudflared >/dev/null 2>&1; then
+  case "$(uname -m)" in
+    x86_64|amd64) CF_ARCH="amd64" ;;
+    aarch64|arm64) CF_ARCH="arm64" ;;
+    *) echo "❌ Unsupported architecture for cloudflared: $(uname -m)" >&2; exit 1 ;;
+  esac
+  if [ "$CLOUDFLARED_VERSION" = "latest" ]; then
+    CF_URL="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$CF_ARCH"
+  else
+    CF_URL="https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-$CF_ARCH"
+  fi
+  echo "⬇️  Installing cloudflared ($CF_ARCH, $CLOUDFLARED_VERSION)..."
+  curl -fsSL "$CF_URL" -o /usr/local/bin/cloudflared
+  chmod +x /usr/local/bin/cloudflared
+  echo "✅ cloudflared installed: $(cloudflared --version)"
+else
+  echo "✅ cloudflared already installed: $(cloudflared --version)"
 fi
 
 if [ ! -f "$APP_DIR/server/dist/index.js" ]; then
